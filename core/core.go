@@ -88,12 +88,7 @@ func (v *V2Core) Close() error {
 }
 
 func getCore(c *conf.Conf, infos []*panel.NodeInfo) (*core.Instance, error) {
-	// Log Config
-	coreLogConfig := &coreConf.LogConfig{
-		LogLevel:  c.LogConfig.Level,
-		AccessLog: c.LogConfig.Access,
-		ErrorLog:  c.LogConfig.Output,
-	}
+	// 不带日志模块：Xray 的日志处理器是全局的，由 core/xlog 统一注册（见那里的说明）。
 	// Custom config
 	dnsConfig, outBoundConfig, routeConfig, err := GetCustomConfig(infos)
 	if err != nil {
@@ -118,7 +113,6 @@ func getCore(c *conf.Conf, infos []*panel.NodeInfo) (*core.Instance, error) {
 	// Build Xray conf
 	config := &core.Config{
 		App: []*serial.TypedMessage{
-			serial.ToTypedMessage(coreLogConfig.Build()),
 			serial.ToTypedMessage(&dispatcher.Config{}),
 			serial.ToTypedMessage(&stats.Config{}),
 			serial.ToTypedMessage(&proxyman.InboundConfig{}),

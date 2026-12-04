@@ -20,6 +20,10 @@ type LogConfig struct {
 	Level  string `mapstructure:"Level"`
 	Output string `mapstructure:"Output"`
 	Access string `mapstructure:"Access"`
+	// AccessMaxSize 访问日志单个文件的大小上限（MB），满了切一片并 gzip，默认 50。
+	AccessMaxSize int `mapstructure:"AccessMaxSize"`
+	// AccessBackups 访问日志切下来的旧文件最多保留几份，默认 3。
+	AccessBackups int `mapstructure:"AccessBackups"`
 }
 
 type NodeConfig struct {
@@ -33,9 +37,11 @@ type NodeConfig struct {
 func New() *Conf {
 	return &Conf{
 		LogConfig: LogConfig{
-			Level:  "info",
-			Output: "",
-			Access: "none",
+			Level:         "info",
+			Output:        "",
+			Access:        "none",
+			AccessMaxSize: 50,
+			AccessBackups: 3,
 		},
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,13 +17,13 @@ import (
 )
 
 type fakeStats struct {
-	mu      sync.Mutex
-	starts  map[int]int
-	closes  map[int]int
-	failIDs map[int]bool
+	mu       sync.Mutex
+	starts   map[int]int
+	closes   map[int]int
+	failIDs  map[int]bool
 	failOnce map[int]bool
-	reload  map[int]chan struct{}
-	closed  map[int]chan struct{}
+	reload   map[int]chan struct{}
+	closed   map[int]chan struct{}
 }
 
 func newFakeStats() *fakeStats {
@@ -40,7 +42,7 @@ type fakeRuntime struct {
 	stats *fakeStats
 }
 
-func (f *fakeRuntime) Start(_ conf.NodeConfig, _ conf.LogConfig, reloadCh chan struct{}) error {
+func (f *fakeRuntime) Start(_ conf.NodeConfig, reloadCh chan struct{}) error {
 	f.stats.mu.Lock()
 	defer f.stats.mu.Unlock()
 	if f.stats.failIDs[f.id] {
@@ -94,6 +96,8 @@ func TestMachineRunnerPerNodeIsolation(t *testing.T) {
 	var etag atomic.Value
 	var nodesMu sync.Mutex
 	curLogLevel := "info"
+	curAccess := ""
+	accessPath := filepath.Join(t.TempDir(), "logs", "access.log")
 	curNodes := []machine.NodeConfig{{NodeID: 1}, {NodeID: 2}}
 	var revoked atomic.Bool
 	etag.Store(`"v1"`)
@@ -112,6 +116,7 @@ func TestMachineRunnerPerNodeIsolation(t *testing.T) {
 		nodesMu.Lock()
 		cfg := machine.Config{
 			LogLevel:     curLogLevel,
+			AccessLog:    curAccess,
 			PullInterval: 60,
 			Nodes:        append([]machine.NodeConfig(nil), curNodes...),
 		}
@@ -141,10 +146,11 @@ func TestMachineRunnerPerNodeIsolation(t *testing.T) {
 		t.Fatalf("node 2 应启动 1 次且未关闭: %d/%d", s2, c2)
 	}
 
-	// 2. 增量移除节点 2、新增节点 3 与会失败的节点 4：节点 1 全程不关闭、不重启
+	// 2. 增量移除节点 2、新增节点 3 与会失败的节点 4，同时改日志级别、打开访问日志：节点 1 全程不关闭、不重启
 	nodesMu.Lock()
 	curNodes = []machine.NodeConfig{{NodeID: 1}, {NodeID: 3}, {NodeID: 4}}
 	curLogLevel = "debug"
+	curAccess = accessPath
 	nodesMu.Unlock()
 	etag.Store(`"v2"`)
 
@@ -160,6 +166,9 @@ func TestMachineRunnerPerNodeIsolation(t *testing.T) {
 	}
 	if s4, _ := st.count(4); s4 != 0 || runner.handles[4] != nil {
 		t.Fatalf("失败的 node 4 不应留存句柄")
+	}
+	if _, err := os.Stat(accessPath); err != nil {
+		t.Fatalf("访问日志文件应已建好（目录不存在时自动建）: %v", err)
 	}
 
 	// 3. node 4 恢复可用，即使面板返回 304 Not Modified，下次 poll 仍重试并拉起 node 4，且不影响 node 1 / 3

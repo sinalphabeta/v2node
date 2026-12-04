@@ -2,6 +2,7 @@ package machine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -101,5 +102,22 @@ func TestVerifyFetch(t *testing.T) {
 	revoked = true
 	if _, _, err := c.Fetch(ctx); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("吊销后应返回 ErrRevoked: %v", err)
+	}
+}
+
+// 面板下发的访问日志设置转成 conf.LogConfig；旧面板不下发时保持不记、默认 50MB×3。
+func TestConfAccessLog(t *testing.T) {
+	cred := &Credential{Panel: "https://p.test", Token: "gvm_x"}
+	old := (&Config{LogLevel: "info"}).Conf(cred)
+	if old.LogConfig.Access != "none" || old.LogConfig.AccessMaxSize != 50 || old.LogConfig.AccessBackups != 3 {
+		t.Fatalf("旧面板：%+v", old.LogConfig)
+	}
+	var c Config
+	if err := json.Unmarshal([]byte(`{"machine_id":1,"log_level":"warning","access_log":"/var/log/v2node/access.log","access_log_max_mb":20,"access_log_backups":5,"nodes":[]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	lc := c.Conf(cred).LogConfig
+	if lc.Level != "warning" || lc.Access != "/var/log/v2node/access.log" || lc.AccessMaxSize != 20 || lc.AccessBackups != 5 {
+		t.Fatalf("新面板：%+v", lc)
 	}
 }

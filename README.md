@@ -29,6 +29,13 @@ v2node enroll --panel https://面板地址 --code 接入码 && systemctl restart
 - 接入后本机专属凭据保存在 `/etc/v2node/machine.json`（仅 root 可读），`v2node server` 会自动以节点机模式运行，由面板下发节点与日志级别，并支持面板远程更新。
 - 删除 `/etc/v2node/machine.json` 并重启即可切回传统 `config.json` 模式。
 
+### 访问日志
+
+- 节点机模式：在面板编辑节点机，打开「访问日志」并填保存路径（如 `/var/log/v2node/access.log`，目录不存在会自动建），每个连接写一行。单个文件写满设定大小后切一片并 gzip 压缩，旧文件最多保留设定份数，多出的删最老的。改设置在下次拉取配置时生效，不重启节点。
+- 传统 `config.json` 模式：`Log.Access` 填路径（`none` 不记，留空写到标准输出），`Log.AccessMaxSize` 单个文件大小（MB，默认 50），`Log.AccessBackups` 旧文件份数（默认 3）。
+- 路径打不开（是目录、磁盘满、只读等）时节点照常运行、不记访问日志，错误写进运行日志（`journalctl -u v2node`），之后每次拉取配置自动重试。
+- 运行日志（日志级别控制的那部分）照旧输出到标准输出，由 systemd 收进系统日志。
+
 ### Docker-Compose 安装
 
 ```

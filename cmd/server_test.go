@@ -132,3 +132,26 @@ func TestConfigRunnerPerNodeIsolation(t *testing.T) {
 		t.Fatalf("损坏的配置不应停止已运行节点，期望 3 个句柄，实际 %d", len(runner.handles))
 	}
 }
+
+// config.json 沿用 Xray 的写法：Access 为 none 不记、为空写标准输出；节点机下发的路径为空时 Conf 填 none。
+func TestXlogConfig(t *testing.T) {
+	cases := []struct {
+		in      conf.LogConfig
+		access  string
+		console bool
+	}{
+		{conf.LogConfig{Access: "none"}, "", false},
+		{conf.LogConfig{Access: ""}, "", true},
+		{conf.LogConfig{Access: "/var/log/v2node/access.log"}, "/var/log/v2node/access.log", false},
+	}
+	for _, c := range cases {
+		got := xlogConfig(c.in)
+		if got.Access != c.access || got.AccessConsole != c.console {
+			t.Fatalf("%+v → %+v", c.in, got)
+		}
+	}
+	got := xlogConfig(conf.LogConfig{Level: "debug", Output: "/tmp/e.log", Access: "/a.log", AccessMaxSize: 20, AccessBackups: 5})
+	if got.Level != "debug" || got.ErrorPath != "/tmp/e.log" || got.MaxMB != 20 || got.Backups != 5 {
+		t.Fatalf("字段对应不符：%+v", got)
+	}
+}

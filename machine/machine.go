@@ -141,10 +141,14 @@ type NodeConfig struct {
 
 // Config 面板下发的配置。
 type Config struct {
-	MachineID    int64        `json:"machine_id"`
-	LogLevel     string       `json:"log_level"`
-	PullInterval int          `json:"pull_interval"`
-	Nodes        []NodeConfig `json:"nodes"`
+	MachineID int64  `json:"machine_id"`
+	LogLevel  string `json:"log_level"`
+	// AccessLog 访问日志文件路径，空为不记；旧面板不下发。
+	AccessLog        string       `json:"access_log"`
+	AccessLogMaxMB   int          `json:"access_log_max_mb"`
+	AccessLogBackups int          `json:"access_log_backups"`
+	PullInterval     int          `json:"pull_interval"`
+	Nodes            []NodeConfig `json:"nodes"`
 	// Update 面板要求更新到的版本，没有时为 nil。
 	Update *Update `json:"update,omitempty"`
 }
@@ -159,6 +163,15 @@ func (c *Config) Conf(cred *Credential) *conf.Conf {
 	out := conf.New()
 	if c.LogLevel != "" {
 		out.LogConfig.Level = c.LogLevel
+	}
+	if c.AccessLog != "" {
+		out.LogConfig.Access = c.AccessLog
+	}
+	if c.AccessLogMaxMB > 0 {
+		out.LogConfig.AccessMaxSize = c.AccessLogMaxMB
+	}
+	if c.AccessLogBackups > 0 {
+		out.LogConfig.AccessBackups = c.AccessLogBackups
 	}
 	retry := conf.DefaultNodeRetryCount
 	for _, n := range c.Nodes {

@@ -13,6 +13,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/wyx2685/v2node/conf"
+	"github.com/wyx2685/v2node/core/xlog"
 	"github.com/wyx2685/v2node/limiter"
 	"github.com/wyx2685/v2node/machine"
 )
@@ -188,6 +189,7 @@ func (r *configRunner) applyConf(c *conf.Conf) {
 	}
 	applyLogConfig(&r.logCfg, c.LogConfig, r.hasLog)
 	r.hasLog = true
+	xlog.Apply(xlogConfig(r.logCfg))
 
 	wanted := make(map[configKey]conf.NodeConfig, len(c.NodeConfigs))
 	desired := make([]conf.NodeConfig, 0, len(c.NodeConfigs))
@@ -209,8 +211,6 @@ func (r *configRunner) applyConf(c *conf.Conf) {
 			h.stop()
 			delete(r.handles, k)
 			stoppedAny = true
-		} else {
-			h.setLogCfg(r.logCfg)
 		}
 	}
 	if stoppedAny {
@@ -224,6 +224,8 @@ func (r *configRunner) reconcile() {
 	if r.handles == nil {
 		return
 	}
+	// 访问日志打不开时借每次对账重试
+	xlog.Apply(xlogConfig(r.logCfg))
 	stoppedAny := false
 	for k, h := range r.handles {
 		if !h.alive() {
@@ -245,7 +247,7 @@ func (r *configRunner) startMissing() {
 		if h, ok := r.handles[k]; ok && h.alive() {
 			continue
 		}
-		h, err := startNodeHandle(nc, r.logCfg, r.newRuntime)
+		h, err := startNodeHandle(nc, r.newRuntime)
 		if err != nil {
 			log.WithField("err", err).Errorf("节点 #%d (%s) 启动失败，不影响其他节点，将在 %s 后重试", nc.NodeID, nc.APIHost, retryInterval)
 			continue

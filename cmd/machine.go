@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -15,6 +14,7 @@ import (
 	panel "github.com/wyx2685/v2node/api/v2board"
 	"github.com/wyx2685/v2node/conf"
 	"github.com/wyx2685/v2node/core"
+	"github.com/wyx2685/v2node/core/xlog"
 	"github.com/wyx2685/v2node/limiter"
 	"github.com/wyx2685/v2node/machine"
 	"github.com/wyx2685/v2node/node"
@@ -42,9 +42,23 @@ func setLogLevel(level string) {
 	}
 }
 
+// xlogConfig 把日志配置换成进程级的 Xray 日志设置。Access 沿用 Xray 的写法：none 不记，空为标准输出。
+func xlogConfig(lc conf.LogConfig) xlog.Config {
+	c := xlog.Config{Level: lc.Level, ErrorPath: lc.Output, MaxMB: lc.AccessMaxSize, Backups: lc.AccessBackups}
+	switch lc.Access {
+	case "none":
+	case "":
+		c.AccessConsole = true
+	default:
+		c.Access = lc.Access
+	}
+	return c
+}
+
 // nodeRuntime 单个节点的独立运行时封装（V2Core + Controller），便于单节点热重载与测试替身注入。
+// Xray 日志由 xlog 统一管理，节点不带日志设置。
 type nodeRuntime interface {
-	Start(nc conf.NodeConfig, logCfg conf.LogConfig, reloadCh chan struct{}) error
+	Start(nc conf.NodeConfig, reloadCh chan struct{}) error
 	Close() error
 }
 
@@ -55,9 +69,8 @@ type xrayNodeRuntime struct {
 
 func newXrayRuntime(_ int) nodeRuntime { return &xrayNodeRuntime{} }
 
-func (r *xrayNodeRuntime) Start(nc conf.NodeConfig, logCfg conf.LogConfig, reloadCh chan struct{}) error {
+func (r *xrayNodeRuntime) Start(nc conf.NodeConfig, reloadCh chan struct{}) error {
 	c := conf.New()
-	c.LogConfig = logCfg
 	c.NodeConfigs = []conf.NodeConfig{nc}
 
 	p, err := panel.New(&nc)
@@ -110,26 +123,23 @@ type nodeHandle struct {
 	stopCh   chan struct{}
 	doneCh   chan struct{}
 
-	mu     sync.Mutex
-	logCfg conf.LogConfig
 	rt     nodeRuntime
 	active atomic.Bool
 }
 
-func startNodeHandle(nc conf.NodeConfig, logCfg conf.LogConfig, factory func(int) nodeRuntime) (*nodeHandle, error) {
+func startNodeHandle(nc conf.NodeConfig, factory func(int) nodeRuntime) (*nodeHandle, error) {
 	if factory == nil {
 		factory = newXrayRuntime
 	}
 	reloadCh := make(chan struct{}, 1)
 	rt := factory(nc.NodeID)
-	if err := rt.Start(nc, logCfg, reloadCh); err != nil {
+	if err := rt.Start(nc, reloadCh); err != nil {
 		_ = rt.Close()
 		return nil, err
 	}
 	h := &nodeHandle{
 		nodeID:   nc.NodeID,
 		nc:       nc,
-		logCfg:   logCfg,
 		reloadCh: reloadCh,
 		stopCh:   make(chan struct{}),
 		doneCh:   make(chan struct{}),
@@ -141,18 +151,6 @@ func startNodeHandle(nc conf.NodeConfig, logCfg conf.LogConfig, factory func(int
 }
 
 func (h *nodeHandle) alive() bool { return h.active.Load() }
-
-func (h *nodeHandle) setLogCfg(logCfg conf.LogConfig) {
-	h.mu.Lock()
-	h.logCfg = logCfg
-	h.mu.Unlock()
-}
-
-func (h *nodeHandle) getLogCfg() conf.LogConfig {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.logCfg
-}
 
 func (h *nodeHandle) watchReload(factory func(int) nodeRuntime) {
 	defer close(h.doneCh)
@@ -174,7 +172,7 @@ func (h *nodeHandle) watchReload(factory func(int) nodeRuntime) {
 			default:
 			}
 			next := factory(h.nodeID)
-			if err := next.Start(h.nc, h.getLogCfg(), h.reloadCh); err != nil {
+			if err := next.Start(h.nc, h.reloadCh); err != nil {
 				log.WithField("err", err).Errorf("节点 #%d 独立重载失败，将在下次拉取重试", h.nodeID)
 				_ = next.Close()
 				h.active.Store(false)
@@ -236,6 +234,8 @@ func (r *machineRunner) reconcile(cfg *machine.Config) {
 	if r.cfg == nil || r.cfg.LogLevel != cfg.LogLevel {
 		setLogLevel(c.LogConfig.Level)
 	}
+	// 每次拉取都调用：设置没变时什么都不做，访问日志打不开时借此重试
+	xlog.Apply(xlogConfig(c.LogConfig))
 	firstSync := r.cfg == nil
 	r.cfg = cfg
 
@@ -269,11 +269,10 @@ func (r *machineRunner) reconcile(cfg *machine.Config) {
 	}
 
 	for _, nc := range c.NodeConfigs {
-		if h, ok := r.handles[nc.NodeID]; ok {
-			h.setLogCfg(c.LogConfig)
+		if _, ok := r.handles[nc.NodeID]; ok {
 			continue
 		}
-		h, err := startNodeHandle(nc, c.LogConfig, r.newRuntime)
+		h, err := startNodeHandle(nc, r.newRuntime)
 		if err != nil {
 			log.WithField("err", err).Errorf("节点 #%d 启动失败，不影响其他节点，将在下次拉取重试", nc.NodeID)
 			continue
