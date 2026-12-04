@@ -193,6 +193,8 @@ type Client struct {
 	// 待上报的更新失败原因，面板收到后清除。
 	reportID  int64
 	reportErr string
+	// 本机地址，随拉配置带给面板（面板 0.5.9 以前的版本忽略这几个参数）。
+	addrs addrProbe
 }
 
 // Reset 下次拉取时不带 ETag，强制返回完整配置。
@@ -218,6 +220,11 @@ func (c *Client) Fetch(ctx context.Context) (cfg *Config, changed bool, err erro
 	}
 	if c.Hostname != "" {
 		q.Set("hostname", c.Hostname)
+	}
+	if a, ok := c.addrs.get(c.Cred.Panel, c.Cred.Token, time.Now()); ok {
+		q.Set("ipv4", a.V4)
+		q.Set("ipv6", a.V6)
+		q.Set("ips", strings.Join(a.Local, ","))
 	}
 	if c.reportID != 0 {
 		q.Set("update_id", strconv.FormatInt(c.reportID, 10))

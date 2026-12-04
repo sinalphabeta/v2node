@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -161,9 +162,18 @@ func TestInstall(t *testing.T) {
 }
 
 func TestClientReport(t *testing.T) {
-	var queries []string
+	var (
+		mu      sync.Mutex
+		queries []string
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/server/machine/config" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		mu.Lock()
 		queries = append(queries, r.URL.RawQuery)
+		mu.Unlock()
 		w.Header().Set("ETag", `"1"`)
 		_, _ = w.Write([]byte(`{"log_level":"info","pull_interval":60,"nodes":[{"node_id":1}],"update":{"version":"v0.5.3","id":2}}`))
 	}))
@@ -174,11 +184,16 @@ func TestClientReport(t *testing.T) {
 	if err != nil || cfg.Update == nil || *cfg.Update != (Update{Version: "v0.5.3", ID: 2}) {
 		t.Fatalf("解析更新指令失败: %+v %v", cfg, err)
 	}
-	if !strings.Contains(queries[0], "update_id=2") || !strings.Contains(queries[0], "update_error=") {
-		t.Fatalf("应上报更新结果: %s", queries[0])
+	query := func(i int) string {
+		mu.Lock()
+		defer mu.Unlock()
+		return queries[i]
 	}
-	if _, _, err := c.Fetch(context.Background()); err != nil || strings.Contains(queries[1], "update_id") {
-		t.Fatalf("上报成功后不应重复上报: %s %v", queries[1], err)
+	if !strings.Contains(query(0), "update_id=2") || !strings.Contains(query(0), "update_error=") {
+		t.Fatalf("应上报更新结果: %s", query(0))
+	}
+	if _, _, err := c.Fetch(context.Background()); err != nil || strings.Contains(query(1), "update_id") {
+		t.Fatalf("上报成功后不应重复上报: %s %v", query(1), err)
 	}
 
 	a := &Config{LogLevel: "info", Nodes: []NodeConfig{{NodeID: 1}}}
