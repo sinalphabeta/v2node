@@ -25,7 +25,6 @@ func (w *ManagedWriter) Close() error {
 }
 
 type LinkManager struct {
-	user   *protocol.MemoryUser
 	links  map[*ManagedWriter]buf.Reader
 	mu     sync.RWMutex
 	closed bool
@@ -45,7 +44,7 @@ func (d *DefaultDispatcher) RegisterUser(user *protocol.MemoryUser) {
 	if !needsLinkTracking(user) {
 		return
 	}
-	manager := &LinkManager{user: user}
+	manager := &LinkManager{}
 	if old, ok := d.linkManagers.Swap(user.Email, manager); ok {
 		old.(*LinkManager).CloseAll()
 	}
@@ -65,10 +64,14 @@ func (d *DefaultDispatcher) trackLink(user *protocol.MemoryUser, writer buf.Writ
 	if !ok {
 		return writer, false
 	}
+	// Match by email only. The email already embeds the UUID, and a TUIC/AnyTLS
+	// session keeps the MemoryUser it authenticated with: after the user is removed
+	// and added back (traffic reset, renewal, unban), comparing MemoryUser pointers
+	// would reject every new stream on a still-open session until the client reconnects.
 	manager := value.(*LinkManager)
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
-	if manager.closed || manager.user != user {
+	if manager.closed {
 		return writer, false
 	}
 	if manager.links == nil {
