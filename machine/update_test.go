@@ -42,17 +42,17 @@ func TestAssetFor(t *testing.T) {
 
 func TestValidVersion(t *testing.T) {
 	for v, want := range map[string]bool{
-		"v0.5.3":              true,
-		"v0.5.3-rc1":          true,
-		"v0.4.9-gvboard.3":    true,
-		"v1.0.0+build.1":      true,
-		"0.5.3":               false,
-		"v0.5.3/../x":         false,
-		"../v0.5.3":           false,
-		"v0.5.3..":            false,
-		"v0.5.3 ":             false,
-		"latest":              false,
-		"":                    false,
+		"v0.5.3":           true,
+		"v0.5.3-rc1":       true,
+		"v0.4.9-gvboard.3": true,
+		"v1.0.0+build.1":   true,
+		"0.5.3":            false,
+		"v0.5.3/../x":      false,
+		"../v0.5.3":        false,
+		"v0.5.3..":         false,
+		"v0.5.3 ":          false,
+		"latest":           false,
+		"":                 false,
 	} {
 		if ValidVersion(v) != want {
 			t.Errorf("ValidVersion(%q) 应为 %v", v, want)
