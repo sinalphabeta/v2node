@@ -18,10 +18,13 @@ import (
 	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/infra/conf"
 	coreConf "github.com/xtls/xray-core/infra/conf"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 type NetworkSettingsProxyProtocol struct {
 	AcceptProxyProtocol bool `json:"acceptProxyProtocol"`
+	// The panel does not normalize this one, so accept both true and "true"
+	ProxyProtocolOptional any `json:"proxyProtocolOptional"`
 }
 
 func (v *V2Core) removeInbound(tag string) error {
@@ -73,8 +76,8 @@ func buildInbound(nodeInfo *panel.NodeInfo, tag string) (*core.InboundHandlerCon
 		return nil, err
 	}
 	// Set network protocol
+	n := &NetworkSettingsProxyProtocol{}
 	if len(nodeInfo.Common.NetworkSettings) > 0 {
-		n := &NetworkSettingsProxyProtocol{}
 		err := json.Unmarshal(nodeInfo.Common.NetworkSettings, n)
 		if err != nil {
 			return nil, fmt.Errorf("unmarshal network settings error: %s", err)
@@ -117,6 +120,13 @@ func buildInbound(nodeInfo *panel.NodeInfo, tag string) (*core.InboundHandlerCon
 	// Set Listen IP address
 	ipAddress := net.ParseAddress(nodeInfo.Common.ListenIP)
 	in.ListenOn = &coreConf.Address{Address: ipAddress}
+	// Accept connections without a PROXY header too, so clients can also connect directly
+	if ipAddress.Family().IsIP() {
+		internet.SetProxyProtocolOptional(
+			&net.TCPAddr{IP: ipAddress.IP(), Port: nodeInfo.Common.ServerPort},
+			n.AcceptProxyProtocol && fmt.Sprint(n.ProxyProtocolOptional) == "true",
+		)
+	}
 	// Set SniffingConfig
 	sniffingConfig := &coreConf.SniffingConfig{
 		Enabled:      true,
