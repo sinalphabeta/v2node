@@ -29,6 +29,7 @@ v2node enroll --panel https://面板地址 --code 接入码 && systemctl restart
 - 接入后本机专属凭据保存在 `/etc/v2node/machine.json`（仅 root 可读），`v2node server` 会自动以节点机模式运行，由面板下发节点与日志级别，并支持面板远程更新。
 - 删除 `/etc/v2node/machine.json` 并重启即可切回传统 `config.json` 模式。
 - 本机地址：启动后和之后每 30 分钟，分别只用 IPv4、只用 IPv6 请求面板（`/api/v2/server/machine/ip`，不访问第三方、不走代理环境变量），取得出口 IPv4、IPv6，再读网卡上的公网地址（IPv4、IPv6 各最多 8 个，不含 IPv6 临时地址），随拉取配置带给面板显示。某个栈没取到时沿用上次的值。
+- 排查内存 / 协程（pprof）：设环境变量 `V2NODE_PPROF`（如 `127.0.0.1:6060`）后启动，只能监听本机（`127.0.0.1`、`::1`、`localhost`），别的地址不开并在日志里说明原因；不设不开。systemd 下写在 `/etc/systemd/system/v2node.service.d/pprof.conf`（`[Service]` 下一行 `Environment=V2NODE_PPROF=127.0.0.1:6060`），`systemctl daemon-reload && systemctl restart v2node`；面板远程更新后照样生效。之后 `curl -s 127.0.0.1:6060/debug/pprof/heap > heap.pb.gz` 取内存快照，`go tool pprof` 查看。传统 `config.json` 模式也认这个变量（优先于 `PprofPort`）。
 
 ### 访问日志
 

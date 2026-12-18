@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"fmt"
-	"net/http"
-	_ "net/http/pprof"
 	"os"
 	"os/signal"
 	"runtime"
@@ -52,6 +49,7 @@ func serverHandle(_ *cobra.Command, _ []string) {
 		PadLevelText:     false,
 	})
 	if _, err := os.Stat(machineFile); err == nil {
+		startPprof(os.Getenv(pprofEnv), 0)
 		machineHandle(machineFile)
 		return
 	}
@@ -61,15 +59,7 @@ func serverHandle(_ *cobra.Command, _ []string) {
 		log.WithField("err", err).Error("Load config file failed")
 		return
 	}
-	// Enable pprof if configured
-	if c.PprofPort != 0 {
-		go func() {
-			log.Infof("Starting pprof server on :%d", c.PprofPort)
-			if err := http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", c.PprofPort), nil); err != nil {
-				log.WithField("err", err).Error("pprof server failed")
-			}
-		}()
-	}
+	startPprof(os.Getenv(pprofEnv), c.PprofPort)
 	limiter.Init()
 
 	runner := &configRunner{newRuntime: newXrayRuntime}
