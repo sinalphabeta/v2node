@@ -32,7 +32,9 @@ type AliveMap struct {
 	Alive map[int]int `json:"alive"`
 }
 
-// GetUserList will pull user from v2board
+// GetUserList will pull user from v2board.
+// 名单没变化（304）时返回 nil；名单确实为空时返回非 nil 的空切片，调用方据此删掉剩下的用户。
+// 其他状态码、没有 users 字段都返回错误，避免面板出错时把所有用户当成已删除。
 func (c *Client) GetUserList(ctx context.Context) ([]UserInfo, error) {
 	const path = "/api/v1/server/UniProxy/user"
 	r, err := c.client.R().
@@ -52,13 +54,20 @@ func (c *Client) GetUserList(ctx context.Context) ([]UserInfo, error) {
 	if r.StatusCode() == 304 {
 		return nil, nil
 	}
+	if r.StatusCode() != 200 {
+		return nil, fmt.Errorf("get user list error: unexpected status %d", r.StatusCode())
+	}
 	userlist := &UserListBody{}
 	if strings.Contains(r.Header().Get("Content-Type"), "application/x-msgpack") {
 		decoder := msgpack.NewDecoder(r.RawResponse.Body)
 		if err := decoder.Decode(userlist); err != nil {
 			return nil, fmt.Errorf("decode user list error: %w", err)
 		}
+		if userlist.Users == nil {
+			return nil, errors.New(`decode user list error: missing "users"`)
+		}
 	} else {
+		userlist.Users = []UserInfo{}
 		dec := jsontext.NewDecoder(r.RawResponse.Body)
 		for {
 			tok, err := dec.ReadToken()
